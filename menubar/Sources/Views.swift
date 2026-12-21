@@ -475,7 +475,7 @@ struct SessionDetail: View {
 
             HStack(spacing: 8) {
                 Button { store.focus(s) } label: {
-                    Label("Ir para o workspace", systemImage: "arrow.up.forward.app")
+                    Label("Ir ao workspace", systemImage: "arrow.up.forward.app")
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(Color(red: 0.80, green: 0.42, blue: 0.30))
@@ -499,6 +499,16 @@ struct SessionDetail: View {
                     Label(screen == nil ? "Ver tela" : "Ocultar tela", systemImage: "terminal")
                 }
                 .disabled(s.surfaceId == nil)
+
+                Spacer(minLength: 0)
+
+                Button(role: .destructive) {
+                    withAnimation(.snappy) { confirmingEnd.toggle() }
+                } label: {
+                    Image(systemName: "power")
+                        .foregroundStyle(.red)
+                }
+                .help("Encerrar sessão")
             }
             .controlSize(.small)
 
@@ -545,18 +555,6 @@ struct SessionDetail: View {
                     withAnimation(.snappy) { confirmingEnd = false }
                 }
                 .transition(.opacity.combined(with: .move(edge: .top)))
-            } else {
-                HStack {
-                    Spacer()
-                    Button(role: .destructive) {
-                        withAnimation(.snappy) { confirmingEnd = true }
-                    } label: {
-                        Label("Encerrar sessão", systemImage: "xmark.circle")
-                            .font(.system(size: 11, weight: .medium))
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.red.opacity(0.85))
-                }
             }
         }
     }
