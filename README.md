@@ -5,6 +5,13 @@ Painel de terminal para todas as sessões do Claude Code abertas no Mac, com o w
 Mostra, por sessão: status (trabalhando, aguardando você, ociosa), há quanto tempo está nesse status,
 tamanho do contexto (tokens e %), modelo, ferramenta em execução, último pedido e workspace/aba do cmux.
 
+## Requisitos
+
+- macOS 14 ou mais novo
+- [Claude Code](https://claude.com/claude-code) e [cmux](https://github.com/manaflow-ai/cmux)
+- [Bun](https://bun.sh) para compilar o painel de terminal
+- Swift 5.9+ (Xcode ou Command Line Tools) para o app da barra de menus
+
 ## Uso
 
 ```sh
@@ -54,3 +61,9 @@ open ~/Applications/Claude\ Orq.app
 
 Usa o `claude-orq --json` (precisa estar em `~/.local/bin`) para os dados e o `cmux` para as ações.
 `ClaudeOrqBar --snapshot out.png` gera um print da janela com os dados atuais.
+
+O app é assinado ad-hoc (sem conta de desenvolvedor). Por isso o macOS pode pedir para liberar as notificações à mão em Ajustes do Sistema → Notificações → Claude Orq.
+
+## Licença
+
+MIT. Veja [LICENSE](LICENSE).
