@@ -58,6 +58,8 @@ struct Session: Codable, Identifiable, Hashable {
 enum Kind: String {
     case waiting, busy, idle, shell, dead, unknown
     case other
+    /// only for the history tab
+    case ended
 
     var color: Color {
         switch self {
@@ -65,6 +67,7 @@ enum Kind: String {
         case .busy: return .green
         case .shell: return .blue
         case .dead: return .red
+        case .ended: return .purple
         default: return .secondary
         }
     }
@@ -75,7 +78,7 @@ enum Kind: String {
         case .busy: return "Trabalhando"
         case .idle: return "Ociosa"
         case .shell: return "Shell"
-        case .dead: return "Encerrada"
+        case .dead, .ended: return "Encerrada"
         default: return "—"
         }
     }

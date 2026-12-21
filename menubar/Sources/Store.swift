@@ -38,6 +38,7 @@ final class Store: ObservableObject {
     static let shared = Store()
 
     @Published var sessions: [Session] = []
+    @Published var ended: [EndedSession] = []
     // not @Published: the header reads it on its own 1s timer, so a refresh
     // with unchanged data does not redraw the whole popover
     var lastUpdate: Date?
@@ -52,10 +53,12 @@ final class Store: ObservableObject {
     }
 
     private var previous: [String: Kind] = [:]
+    private var history = HistoryFile.load()
     private var loading = false
     private var tick = 0
 
     private init() {
+        ended = history.ended
         refresh()
         Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.onTick() }
@@ -105,9 +108,64 @@ final class Store: ObservableObject {
                 }
             }
         }
-        previous = Dictionary(uniqueKeysWithValues: list.map { ($0.id, $0.kind) })
+        previous = Dictionary(list.map { ($0.id, $0.kind) }, uniquingKeysWith: { a, _ in a })
+        trackEnded(list, firstLoad: firstLoad)
         if list != sessions { sessions = list }
         lastUpdate = Date()
+    }
+
+    // MARK: history of ended sessions
+
+    /// A session counts as ended only when it left the list AND its process is gone,
+    /// so a transient read glitch never moves a live session to the history.
+    private func trackEnded(_ list: [Session], firstLoad: Bool) {
+        let live = Set(list.map(\.id))
+        // On launch, compare with the list saved at the last run: those ended while the app was closed.
+        let before = firstLoad ? history.lastLive : sessions
+        var changed = false
+        for s in before where !live.contains(s.id) && !processAlive(s.pid) {
+            history.ended.removeAll { $0.id == s.id }
+            history.ended.insert(EndedSession(session: s, endedAt: Date(), approximate: firstLoad), at: 0)
+            changed = true
+        }
+        // A resumed session (same id) is live again: take it out of the history.
+        let n = history.ended.count
+        history.ended.removeAll { live.contains($0.id) }
+        changed = changed || history.ended.count != n
+        if history.ended.count > HistoryFile.limit { history.ended.removeLast(history.ended.count - HistoryFile.limit) }
+
+        let liveChanged = Set(history.lastLive.map(\.id)) != live
+        history.lastLive = list
+        if changed { ended = history.ended }
+        if changed || liveChanged || tick % 30 == 0 { history.save() }
+    }
+
+    func removeEnded(_ e: EndedSession) {
+        history.ended.removeAll { $0.id == e.id }
+        ended = history.ended
+        history.save()
+    }
+
+    func clearEnded() {
+        history.ended.removeAll()
+        ended = []
+        history.save()
+    }
+
+    /// Opens a new cmux workspace in the session's folder running `claude --resume <id>`.
+    func resume(_ e: EndedSession) {
+        let s = e.session
+        Task.detached {
+            var args = ["new-workspace", "--name", s.name, "--command", "claude --resume \(s.sessionId)", "--focus", "true"]
+            if !s.cwd.isEmpty { args += ["--cwd", s.cwd] }
+            let r = Shell.run(Shell.cmux, args)
+            await MainActor.run {
+                self.show(r.ok ? "Retomando \(s.name) num workspace novo" : "O cmux não conseguiu abrir o workspace", ok: r.ok)
+                if r.ok {
+                    NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: "/Applications/cmux.app"), configuration: .init())
+                }
+            }
+        }
     }
 
     // MARK: actions

@@ -71,14 +71,21 @@ enum Snapshot {
         let store = Store.shared
         for _ in 0..<50 where store.lastUpdate == nil { try? await Task.sleep(for: .milliseconds(100)) }
         let first = (store.waiting + store.busy).first?.id
-        for (suffix, exp) in [("", nil as String?), ("-expanded", first)] {
-            let view = PopoverView(expanded: exp, snapshot: true)
+        // demo history for the snapshot only (kept in memory, never saved)
+        if store.ended.isEmpty {
+            store.ended = store.idle.suffix(3).enumerated().map { i, s in
+                EndedSession(session: s, endedAt: Date().addingTimeInterval(Double(-(i + 1) * 2400)), approximate: false)
+            }
+        }
+        let cases: [(String, String?, Filter)] = [("", nil, .all), ("-expanded", first, .all), ("-ended", store.ended.first?.id, .ended)]
+        for (suffix, exp, filter) in cases {
+            let view = PopoverView(expanded: exp, snapshot: true, filter: filter)
                 .environmentObject(store)
                 .background(Color(nsColor: .windowBackgroundColor))
                 .environment(\.colorScheme, .dark)
             let r = ImageRenderer(content: view)
             r.scale = 2
-            r.proposedSize = .init(width: 420, height: nil)
+            r.proposedSize = .init(width: popoverWidth, height: nil)
             if let img = r.nsImage, let tiff = img.tiffRepresentation,
                let rep = NSBitmapImageRep(data: tiff), let png = rep.representation(using: .png, properties: [:]) {
                 let out = suffix.isEmpty ? path : path.replacingOccurrences(of: ".png", with: "\(suffix).png")

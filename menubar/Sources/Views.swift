@@ -1,7 +1,9 @@
 import AppKit
 import SwiftUI
 
-enum Filter: Equatable { case all, waiting, busy, idle }
+enum Filter: Equatable { case all, waiting, busy, idle, ended }
+
+let popoverWidth: CGFloat = 500
 
 struct PopoverView: View {
     @EnvironmentObject var store: Store
@@ -11,8 +13,9 @@ struct PopoverView: View {
     @State private var showAllIdle = false
 
     private let snapshot: Bool
-    init(expanded: String? = nil, snapshot: Bool = false) {
+    init(expanded: String? = nil, snapshot: Bool = false, filter: Filter = .all) {
         _expanded = State(initialValue: expanded)
+        _filter = State(initialValue: filter)
         self.snapshot = snapshot
     }
 
@@ -23,8 +26,13 @@ struct PopoverView: View {
             .contains { $0.localizedCaseInsensitiveContains(q) }
     }
 
+    private var endedItems: [EndedSession] {
+        store.ended.filter { matches($0.session) }
+    }
+
     private var sections: [(title: String, kind: Kind, items: [Session], total: Int)] {
         var out: [(String, Kind, [Session], Int)] = []
+        if filter == .ended { return out }
         let w = store.waiting.filter(matches)
         let b = store.busy.filter(matches)
         let i = store.idle.filter(matches)
@@ -38,13 +46,34 @@ struct PopoverView: View {
     }
 
     private var listHeight: CGFloat {
-        let rows = sections.reduce(0) { $0 + $1.items.count }
+        let rows = filter == .ended ? endedItems.count : sections.reduce(0) { $0 + $1.items.count }
+        let secs = filter == .ended ? 1 : sections.count
         let extra: CGFloat = expanded != nil ? 230 : 0
-        let h = CGFloat(rows) * 70 + CGFloat(sections.count) * 30 + 20 + extra
+        let h = CGFloat(rows) * 70 + CGFloat(secs) * 30 + 20 + extra
         return min(max(h, 140), 520)
     }
 
     @ViewBuilder private var listContent: some View {
+        if filter == .ended {
+            HStack {
+                SectionHeader(title: "Encerradas", count: endedItems.count, color: Kind.ended.color)
+                if !store.ended.isEmpty {
+                    Button("Limpar histórico") { withAnimation(.snappy) { store.clearEnded() } }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .padding(.trailing, 4)
+                }
+            }
+            .padding(.top, 6)
+            ForEach(endedItems) { e in
+                EndedCard(item: e, expanded: expanded == e.id) {
+                    withAnimation(.snappy(duration: 0.25)) {
+                        expanded = expanded == e.id ? nil : e.id
+                    }
+                }
+            }
+        } else {
                         ForEach(sections, id: \.title) { sec in
                             SectionHeader(title: sec.title, count: sec.total, color: sec.kind.color)
                                 .padding(.top, 6)
@@ -68,7 +97,10 @@ struct PopoverView: View {
                                 .foregroundStyle(.secondary)
                             }
                         }
+        }
     }
+
+    private var isEmpty: Bool { filter == .ended ? endedItems.isEmpty : sections.isEmpty }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -85,8 +117,8 @@ struct PopoverView: View {
                 Banner(text: err, color: .red).padding(12)
             }
 
-            if sections.isEmpty {
-                EmptyState(searching: !query.isEmpty).frame(height: 160)
+            if isEmpty {
+                EmptyState(searching: !query.isEmpty, ended: filter == .ended).frame(height: 160)
             } else {
                 if snapshot {
                     VStack(alignment: .leading, spacing: 6) { listContent }
@@ -103,7 +135,7 @@ struct PopoverView: View {
                 }
             }
         }
-        .frame(width: 420)
+        .frame(width: popoverWidth)
         .overlay(alignment: .bottom) {
             if let t = store.toast {
                 Toast(text: t.text, ok: t.ok)
@@ -198,6 +230,7 @@ struct SummaryChips: View {
             chip("Aguardando", store.waiting.count, .orange, .waiting)
             chip("Trabalhando", store.busy.count, .green, .busy)
             chip("Ociosas", store.idle.count, .gray, .idle)
+            chip("Encerradas", store.ended.count, Kind.ended.color, .ended)
             Spacer(minLength: 0)
         }
     }
@@ -602,12 +635,13 @@ struct Tag: View {
 
 struct EmptyState: View {
     let searching: Bool
+    var ended = false
     var body: some View {
         VStack(spacing: 8) {
-            Image(systemName: searching ? "magnifyingglass" : "moon.zzz")
+            Image(systemName: searching ? "magnifyingglass" : ended ? "archivebox" : "moon.zzz")
                 .font(.system(size: 26, weight: .light))
                 .foregroundStyle(.tertiary)
-            Text(searching ? "Nada encontrado" : "Nenhuma sessão por aqui")
+            Text(searching ? "Nada encontrado" : ended ? "Nenhuma sessão encerrada ainda" : "Nenhuma sessão por aqui")
                 .font(.system(size: 12.5, weight: .medium))
                 .foregroundStyle(.secondary)
         }
@@ -691,5 +725,115 @@ struct EndConfirm: View {
         .padding(10)
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.red.opacity(0.1)))
         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.red.opacity(0.3), lineWidth: 1))
+    }
+}
+
+// MARK: - Ended sessions
+
+struct EndedCard: View {
+    @EnvironmentObject var store: Store
+    let item: EndedSession
+    let expanded: Bool
+    let onTap: () -> Void
+    @State private var hover = false
+    @State private var copied = false
+
+    var body: some View {
+        let s = item.session
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .center, spacing: 10) {
+                Image(systemName: "stop.circle.fill")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Kind.ended.color.opacity(0.8))
+                    .frame(width: 14)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(s.name)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    HStack(spacing: 4) {
+                        Image(systemName: s.workspaceName == nil ? "terminal" : "rectangle.split.2x1")
+                            .font(.system(size: 9.5))
+                        Text(s.workspaceName ?? "fora do cmux").lineLimit(1)
+                        Text("·")
+                        Text("durou \(Fmt.ago(item.lived))")
+                    }
+                    .font(.system(size: 11))
+                    .foregroundStyle(.tertiary)
+                    if let p = s.lastPrompt, !expanded {
+                        Text(p).font(.system(size: 11)).foregroundStyle(.tertiary).lineLimit(1)
+                    }
+                }
+
+                Spacer(minLength: 6)
+
+                TimelineView(.periodic(from: .now, by: 30)) { ctx in
+                    Text((item.approximate ? "+" : "") + Fmt.ago(ctx.date.timeIntervalSince(item.endedAt)))
+                        .font(.system(size: 11).monospacedDigit())
+                        .foregroundStyle(.tertiary)
+                        .help(item.approximate ? "Encerrada com o app fechado: antes deste horário" : "Encerrada \(item.endedAt.formatted(date: .abbreviated, time: .shortened))")
+                }
+                .frame(minWidth: 44, alignment: .trailing)
+
+                ContextRing(percent: s.contextPercent)
+                    .opacity(0.6)
+            }
+            .padding(10)
+            .contentShape(Rectangle())
+            .onTapGesture(perform: onTap)
+
+            if expanded {
+                VStack(alignment: .leading, spacing: 10) {
+                    Divider().opacity(0.6)
+                    if let p = s.lastPrompt {
+                        InfoBlock(icon: "text.quote", title: "Último pedido") {
+                            Text(p).font(.system(size: 11.5)).lineLimit(5).textSelection(.enabled)
+                        }
+                    }
+                    HStack(spacing: 6) {
+                        Tag(icon: "brain", text: "\(Fmt.tokens(s.contextTokens)) de \(Fmt.tokens(s.contextMax))")
+                        Tag(icon: "cpu", text: s.shortModel)
+                        Tag(icon: "folder", text: s.shortCwd)
+                        Tag(icon: "calendar", text: item.endedAt.formatted(date: .abbreviated, time: .shortened))
+                        Spacer(minLength: 0)
+                    }
+                    HStack(spacing: 8) {
+                        Button { store.resume(item) } label: {
+                            Label("Retomar", systemImage: "arrow.counterclockwise")
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(Color(red: 0.80, green: 0.42, blue: 0.30))
+                        .help("Abre um workspace novo no cmux com claude --resume")
+
+                        Button {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString("claude --resume \(s.sessionId)", forType: .string)
+                            copied = true
+                        } label: {
+                            Label(copied ? "Copiado" : "Copiar comando", systemImage: copied ? "checkmark" : "doc.on.doc")
+                        }
+
+                        Spacer(minLength: 0)
+
+                        Button(role: .destructive) {
+                            withAnimation(.snappy) { store.removeEnded(item) }
+                        } label: {
+                            Image(systemName: "trash").foregroundStyle(.red)
+                        }
+                        .help("Remover do histórico")
+                    }
+                    .controlSize(.small)
+                }
+                .padding(.horizontal, 12)
+                .padding(.bottom, 12)
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Color.primary.opacity(expanded ? 0.07 : hover ? 0.05 : 0.025))
+        )
+        .onHover { h in withAnimation(.easeOut(duration: 0.12)) { hover = h } }
     }
 }

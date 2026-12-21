@@ -45,7 +45,7 @@ Referências consultadas (não copiadas): claudectl (MIT), ccmon (MIT), disler/c
 
 App nativo em SwiftUI em `menubar/`. Mostra ⚡ com o número de sessões trabalhando, ou ✋ quando alguma espera você.
 Ao clicar: cards por sessão (status pulsando, cronômetro, anel de contexto), filtros, busca e, no card aberto,
-"Ir para o workspace", "Mensagem" e "Ver tela". Notifica quando uma sessão termina ou pede permissão.
+"Ir para o workspace", "Mensagem" e "Ver tela". Notifica quando uma sessão termina ou pede permissão. A aba "Encerradas" guarda o histórico (em `~/Library/Application Support/ClaudeOrq/history.json`, até 200) com "Retomar", que abre `claude --resume` num workspace novo.
 
 ```sh
 ./menubar/build-app.sh     # compila e instala em ~/Applications/Claude Orq.app
