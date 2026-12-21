@@ -1,0 +1,12 @@
+{
+  "name": "claude-orq",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun run src/main.ts",
+    "build": "bun build src/main.ts --compile --minify --outfile dist/claude-orq",
+    "install-bin": "bun run build && mkdir -p ~/.local/bin && cp dist/claude-orq ~/.local/bin/claude-orq"
+  },
+  "devDependencies": { "@types/bun": "latest" }
+}
