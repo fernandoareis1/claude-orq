@@ -38,7 +38,9 @@ final class Store: ObservableObject {
     static let shared = Store()
 
     @Published var sessions: [Session] = []
-    @Published var lastUpdate: Date?
+    // not @Published: the header reads it on its own 1s timer, so a refresh
+    // with unchanged data does not redraw the whole popover
+    var lastUpdate: Date?
     @Published var error: String?
     @Published var toast: (text: String, ok: Bool)?
 
@@ -104,7 +106,7 @@ final class Store: ObservableObject {
             }
         }
         previous = Dictionary(uniqueKeysWithValues: list.map { ($0.id, $0.kind) })
-        sessions = list
+        if list != sessions { sessions = list }
         lastUpdate = Date()
     }
 

@@ -345,25 +345,28 @@ struct SessionCard: View {
 
 struct StatusDot: View {
     let kind: Kind
-    @State private var pulse = false
+
+    private var pulses: Bool { kind == .busy || kind == .waiting }
 
     var body: some View {
         ZStack {
-            if kind == .busy || kind == .waiting {
-                Circle()
-                    .fill(kind.color.opacity(0.45))
-                    .frame(width: 9, height: 9)
-                    .scaleEffect(pulse ? 2.3 : 1)
-                    .opacity(pulse ? 0 : 1)
+            if pulses {
+                // Pulse driven by the clock, not by a repeatForever animation:
+                // repeatForever leaks into layout and makes the whole list drift.
+                TimelineView(.animation(minimumInterval: 1.0 / 30)) { ctx in
+                    let t = ctx.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.6) / 1.6
+                    Circle()
+                        .fill(kind.color.opacity(0.45))
+                        .frame(width: 9, height: 9)
+                        .scaleEffect(1 + 1.3 * t)
+                        .opacity(1 - t)
+                }
             }
             Circle()
                 .fill(kind == .idle ? Color.secondary.opacity(0.45) : kind.color)
                 .frame(width: 9, height: 9)
         }
-        .onAppear {
-            guard kind == .busy || kind == .waiting else { return }
-            withAnimation(.easeOut(duration: 1.4).repeatForever(autoreverses: false)) { pulse = true }
-        }
+        .frame(width: 14, height: 14)
         .help(kind.label)
     }
 }
