@@ -391,16 +391,11 @@ struct StatusDot: View {
     var body: some View {
         ZStack {
             if pulses {
-                // Pulse driven by the clock, not by a repeatForever animation:
-                // repeatForever leaks into layout and makes the whole list drift.
-                TimelineView(.animation(minimumInterval: 1.0 / 30)) { ctx in
-                    let t = ctx.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.6) / 1.6
-                    Circle()
-                        .fill(kind.color.opacity(0.45))
-                        .frame(width: 9, height: 9)
-                        .scaleEffect(1 + 1.3 * t)
-                        .opacity(1 - t)
-                }
+                // Pulse runs in Core Animation: SwiftUI never re-renders for it.
+                // (A TimelineView redrawing the card 30x/s swallowed clicks on busy cards.)
+                PulseRing(color: NSColor(kind.color))
+                    .frame(width: 14, height: 14)
+                    .allowsHitTesting(false)
             }
             Circle()
                 .fill(kind == .idle ? Color.secondary.opacity(0.45) : kind.color)
@@ -408,6 +403,42 @@ struct StatusDot: View {
         }
         .frame(width: 14, height: 14)
         .help(kind.label)
+    }
+}
+
+struct PulseRing: NSViewRepresentable {
+    let color: NSColor
+
+    func makeNSView(context: Context) -> NSView {
+        let v = PassThroughView()
+        v.wantsLayer = true
+        let ring = CALayer()
+        ring.name = "pulse"
+        v.layer?.addSublayer(ring)
+        return v
+    }
+
+    func updateNSView(_ v: NSView, context: Context) {
+        guard let ring = v.layer?.sublayers?.first(where: { $0.name == "pulse" }) else { return }
+        ring.frame = CGRect(x: 2.5, y: 2.5, width: 9, height: 9)
+        ring.cornerRadius = 4.5
+        ring.backgroundColor = color.withAlphaComponent(0.45).cgColor
+        if ring.animation(forKey: "pulse") == nil {
+            let scale = CABasicAnimation(keyPath: "transform.scale")
+            scale.fromValue = 1; scale.toValue = 2.3
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = 1; fade.toValue = 0
+            let g = CAAnimationGroup()
+            g.animations = [scale, fade]
+            g.duration = 1.6
+            g.repeatCount = .infinity
+            g.isRemovedOnCompletion = false
+            ring.add(g, forKey: "pulse")
+        }
+    }
+
+    final class PassThroughView: NSView {
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
     }
 }
 
