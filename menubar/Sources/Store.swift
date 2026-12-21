@@ -44,12 +44,19 @@ final class Store: ObservableObject {
     var lastUpdate: Date?
     @Published var error: String?
     @Published var toast: (text: String, ok: Bool)?
+    /// macOS denied this app's notifications (they fall back to cmux).
+    @Published var notifyBlocked = false
 
     @AppStorage("notify") var notify = true
 
     /// Faster refresh while the popover is open.
     var popoverOpen = false {
-        didSet { if popoverOpen { refresh() } }
+        didSet {
+            if popoverOpen {
+                refresh()
+                Task { await Notifier.refreshAuth() }
+            }
+        }
     }
 
     private var previous: [String: Kind] = [:]
@@ -242,6 +249,13 @@ final class Store: ObservableObject {
         }
     }
 
+    func testNotification() {
+        let target = sessions.first { $0.surfaceId != nil } ?? sessions.first
+        guard let s = target else { show("Nenhuma sessão aberta para testar", ok: false); return }
+        Notifier.post(title: "✓ Teste do Claude Orq", body: "É assim que você será avisado quando um agente terminar.", session: s)
+        show(Notifier.authorized ? "Notificação de teste enviada" : "Teste enviado pelo cmux (app sem permissão no macOS)", ok: true)
+    }
+
     func show(_ text: String, ok: Bool) {
         withAnimation { toast = (text, ok) }
         Task {
@@ -266,12 +280,57 @@ final class Store: ObservableObject {
 }
 
 enum Notifier {
-    static func requestAuth() {
-        guard Bundle.main.bundleIdentifier != nil else { return }
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+    /// `ClaudeOrqBar --notify-test`: prints the permission state and posts a test notification.
+    static func diagnose() async {
+        let c = UNUserNotificationCenter.current()
+        print("bundle:", Bundle.main.bundleIdentifier ?? "nenhum")
+        let granted = (try? await c.requestAuthorization(options: [.alert, .sound])) ?? false
+        let st = await c.notificationSettings()
+        print("granted:", granted, "status:", st.authorizationStatus.rawValue, "alert:", st.alertSetting.rawValue, "style:", st.alertStyle.rawValue)
+        let content = UNMutableNotificationContent()
+        content.title = "Claude Orq"
+        content.body = "Notificação de teste"
+        do {
+            try await c.add(UNNotificationRequest(identifier: "test-\(Date().timeIntervalSince1970)", content: content, trigger: nil))
+            print("posted: ok")
+        } catch { print("posted: erro", error) }
+        try? await Task.sleep(for: .seconds(1))
     }
 
+    /// Whether macOS lets this app post banners. When it does not, notifications go through cmux.
+    @MainActor static var authorized = false
+
+    static func requestAuth() {
+        guard Bundle.main.bundleIdentifier != nil else { return }
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in
+            Task { await refreshAuth() }
+        }
+    }
+
+    static func refreshAuth() async {
+        guard Bundle.main.bundleIdentifier != nil else { return }
+        let st = await UNUserNotificationCenter.current().notificationSettings()
+        let ok = st.authorizationStatus == .authorized || st.authorizationStatus == .provisional
+        await MainActor.run {
+            authorized = ok
+            Store.shared.notifyBlocked = !ok
+        }
+    }
+
+    static let settingsURL = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=local.claude-orq.menubar")!
+
+    @MainActor
     static func post(title: String, body: String, session: Session) {
+        if authorized {
+            postNative(title: title, body: body, session: session)
+        } else if let surf = session.surfaceId {
+            // Fallback: cmux posts the banner for the session's own tab (and rings the pane).
+            let args = ["notify", "--surface", surf, "--title", title, "--body", String(body.prefix(180))]
+            Task.detached { Shell.run(Shell.cmux, args) }
+        }
+    }
+
+    static func postNative(title: String, body: String, session: Session) {
         guard Bundle.main.bundleIdentifier != nil else { return }
         let c = UNMutableNotificationContent()
         c.title = title

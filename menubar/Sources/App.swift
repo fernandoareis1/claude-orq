@@ -44,9 +44,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             Task { @MainActor in await Snapshot.run(to: CommandLine.arguments[i + 1]) }
             return
         }
+        if CommandLine.arguments.contains("--notify-test") {
+            Task { await Notifier.diagnose(); exit(0) }
+            return
+        }
         if Bundle.main.bundleIdentifier != nil {
             UNUserNotificationCenter.current().delegate = self
             Notifier.requestAuth()
+            Task { await Notifier.refreshAuth() }
         }
     }
 

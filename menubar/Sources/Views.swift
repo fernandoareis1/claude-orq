@@ -116,6 +116,11 @@ struct PopoverView: View {
             if let err = store.error {
                 Banner(text: err, color: .red).padding(12)
             }
+            if store.notify && store.notifyBlocked {
+                NotifyBlockedBanner()
+                    .padding(.horizontal, 12)
+                    .padding(.top, 10)
+            }
 
             if isEmpty {
                 EmptyState(searching: !query.isEmpty, ended: filter == .ended).frame(height: 160)
@@ -184,6 +189,7 @@ struct HeaderView: View {
 
             Menu {
                 Toggle("Notificar quando terminar ou pedir permissão", isOn: $notify)
+                Button("Enviar notificação de teste") { store.testNotification() }
                 Toggle("Abrir ao iniciar o Mac", isOn: Binding(get: { store.launchAtLogin }, set: { store.launchAtLogin = $0 }))
                 Divider()
                 Button("Sair do Claude Orq") { NSApp.terminate(nil) }
@@ -835,5 +841,25 @@ struct EndedCard: View {
                 .fill(Color.primary.opacity(expanded ? 0.07 : hover ? 0.05 : 0.025))
         )
         .onHover { h in withAnimation(.easeOut(duration: 0.12)) { hover = h } }
+    }
+}
+
+struct NotifyBlockedBanner: View {
+    var body: some View {
+        HStack(alignment: .center, spacing: 8) {
+            Image(systemName: "bell.slash.fill").foregroundStyle(.orange)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Notificações do app bloqueadas no macOS")
+                    .font(.system(size: 11.5, weight: .semibold))
+                Text("Enquanto isso, o aviso de fim chega pelo cmux, na aba da sessão.")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 4)
+            Button("Liberar") { NSWorkspace.shared.open(Notifier.settingsURL) }
+                .controlSize(.small)
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.orange.opacity(0.12)))
     }
 }
