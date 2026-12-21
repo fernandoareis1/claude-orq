@@ -59,7 +59,7 @@ if (has("--json")) {
     const p = pct(s);
     return [
       statusIcon(s.status, color),
-      fit(s.name, 34),
+      fit(s.title, 34),
       fit(s.workspaceName ?? "—", 26),
       fit(STATUS_LABEL[s.status], 15),
       fit(timeText(s, now), 9, "right"),

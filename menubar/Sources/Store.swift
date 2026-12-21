@@ -102,9 +102,9 @@ final class Store: ObservableObject {
             for s in list {
                 guard let before = previous[s.id], before != s.kind else { continue }
                 if s.kind == .waiting {
-                    Notifier.post(title: "\(s.name) precisa de você", body: s.workspaceName.map { "Workspace \($0)" } ?? "", session: s)
+                    Notifier.post(title: "\(s.displayName) precisa de você", body: s.workspaceName.map { "Workspace \($0)" } ?? "", session: s)
                 } else if before == .busy && s.kind == .idle {
-                    Notifier.post(title: "✓ \(s.name) terminou", body: s.lastPrompt ?? "", session: s)
+                    Notifier.post(title: "✓ \(s.displayName) terminou", body: s.lastPrompt ?? "", session: s)
                 }
             }
         }
@@ -156,11 +156,11 @@ final class Store: ObservableObject {
     func resume(_ e: EndedSession) {
         let s = e.session
         Task.detached {
-            var args = ["new-workspace", "--name", s.name, "--command", "claude --resume \(s.sessionId)", "--focus", "true"]
+            var args = ["new-workspace", "--name", s.displayName, "--command", "claude --resume \(s.sessionId)", "--focus", "true"]
             if !s.cwd.isEmpty { args += ["--cwd", s.cwd] }
             let r = Shell.run(Shell.cmux, args)
             await MainActor.run {
-                self.show(r.ok ? "Retomando \(s.name) num workspace novo" : "O cmux não conseguiu abrir o workspace", ok: r.ok)
+                self.show(r.ok ? "Retomando \(s.displayName) num workspace novo" : "O cmux não conseguiu abrir o workspace", ok: r.ok)
                 if r.ok {
                     NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: "/Applications/cmux.app"), configuration: .init())
                 }
@@ -194,7 +194,7 @@ final class Store: ObservableObject {
         Task.detached {
             let r = Shell.run(Shell.cmux, ["agent", "message", target, "--from", "claude-orq", "--", text])
             await MainActor.run {
-                self.show(r.ok ? "Mensagem enviada para \(s.name)" : "O cmux recusou a mensagem", ok: r.ok)
+                self.show(r.ok ? "Mensagem enviada para \(s.displayName)" : "O cmux recusou a mensagem", ok: r.ok)
             }
         }
     }
@@ -236,7 +236,7 @@ final class Store: ObservableObject {
             }
             let ended = !alive
             await MainActor.run {
-                self.show(!ended ? "Não consegui encerrar \(s.name)" : "Sessão \(s.name) encerrada", ok: ended)
+                self.show(!ended ? "Não consegui encerrar \(s.displayName)" : "Sessão \(s.displayName) encerrada", ok: ended)
                 self.refresh()
             }
         }

@@ -86,7 +86,7 @@ function columns(total: number): Col[] {
   const actW = Math.max(10, flex - nameW - wsW);
   return [
     { title: "", w: stW, render: (s) => statusIcon(s.status) + " " },
-    { title: "SESSÃO", w: nameW, render: (s) => fit(s.name, nameW) },
+    { title: "SESSÃO", w: nameW, render: (s) => fit(s.title, nameW) },
     {
       title: "WORKSPACE (cmux)",
       w: wsW,
@@ -141,7 +141,7 @@ function details(s: Session | undefined, st: State, now: number, w: number): str
   const g = (k: string) => `${C.gray}${k}${C.reset}`;
   const lines: string[] = [];
   const ws = s.workspaceName ? `${s.workspaceName}${s.surfaceName ? " › " + s.surfaceName : ""}` : "não vinculada ao cmux";
-  lines.push(`${C.bold}${s.name}${C.reset}  ${statusIcon(s.status)} ${STATUS_LABEL[s.status]} ${C.gray}(${timeText(s, now)})${C.reset}`);
+  lines.push(`${C.bold}${s.title}${C.reset}${s.title !== s.name ? C.gray + " (" + s.name + ")" + C.reset : ""}  ${statusIcon(s.status)} ${STATUS_LABEL[s.status]} ${C.gray}(${timeText(s, now)})${C.reset}`);
   lines.push(`${g("workspace")} ${ws}   ${g("pid")} ${s.pid}   ${g("modelo")} ${shortModel(s.model)}   ${g("cwd")} ${s.cwd}`);
   const p = pct(s);
   lines.push(
@@ -281,7 +281,7 @@ export function runTui(opts: Options & { intervalMs: number }) {
           if (!target) flash("Sessão sem workspace no cmux: não dá para mandar mensagem", false);
           else {
             const r = sendMessage(target, text);
-            flash(r.ok ? `Mensagem enviada para “${s.name}”` : `Falha ao enviar: ${r.out.trim() || "cmux recusou"}`, r.ok);
+            flash(r.ok ? `Mensagem enviada para “${s.title}”` : `Falha ao enviar: ${r.out.trim() || "cmux recusou"}`, r.ok);
           }
         }
       } else if (key === "\x7f" || key === "\b") {

@@ -56,6 +56,15 @@ export function contextMax(model: string | undefined, opts: Options): number {
   return 200_000;
 }
 
+/** Tab titles that say nothing about the session: fall back to Claude's name. */
+function meaningfulTab(tab: string | undefined, cwd: string): string | undefined {
+  const t = tab?.trim();
+  if (!t) return undefined;
+  if (/^(claude( code)?|zsh|bash|fish|sh|terminal)$/i.test(t)) return undefined;
+  if (t.startsWith("/") || t.startsWith("~") || t === cwd) return undefined;
+  return t;
+}
+
 let cmuxCache: { at: number; state: CmuxState } | undefined;
 function cmuxState(): CmuxState {
   if (cmuxCache && Date.now() - cmuxCache.at < 3_000) return cmuxCache.state;
@@ -108,6 +117,7 @@ export function collect(opts: Options = {}): Session[] {
     out.push({
       pid: raw.pid,
       sessionId: raw.sessionId,
+      title: meaningfulTab(ref?.surfaceId ? cmux.surfaceNames.get(ref.surfaceId) : undefined, raw.cwd ?? "") ?? raw.name ?? "(sem nome)",
       name: raw.name ?? "(sem nome)",
       cwd: raw.cwd ?? "",
       status,

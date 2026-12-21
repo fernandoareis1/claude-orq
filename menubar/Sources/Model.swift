@@ -5,6 +5,8 @@ struct Session: Codable, Identifiable, Hashable {
     var id: String { sessionId }
     let pid: Int
     let sessionId: String
+    /// cmux tab name when meaningful, else Claude's name (optional: older history entries lack it)
+    let title: String?
     let name: String
     let cwd: String
     let status: String
@@ -23,6 +25,8 @@ struct Session: Codable, Identifiable, Hashable {
     let currentToolDetail: String?
     let currentToolSince: Double?
     let pendingTool: Bool
+
+    var displayName: String { title ?? name }
 
     var kind: Kind { Kind(rawValue: status) ?? .other }
 

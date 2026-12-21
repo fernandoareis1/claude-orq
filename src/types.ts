@@ -3,6 +3,9 @@ export type Status = "busy" | "waiting" | "idle" | "shell" | "dead" | "unknown";
 export interface Session {
   pid: number;
   sessionId: string;
+  /** what to show: the cmux tab name when it is meaningful, else the Claude session name */
+  title: string;
+  /** the session name Claude Code gave it */
   name: string;
   cwd: string;
   status: Status;

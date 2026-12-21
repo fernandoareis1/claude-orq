@@ -22,7 +22,7 @@ struct PopoverView: View {
     private func matches(_ s: Session) -> Bool {
         let q = query.trimmingCharacters(in: .whitespaces)
         if q.isEmpty { return true }
-        return [s.name, s.workspaceName ?? "", s.lastPrompt ?? "", s.shortCwd]
+        return [s.displayName, s.name, s.workspaceName ?? "", s.lastPrompt ?? "", s.shortCwd]
             .contains { $0.localizedCaseInsensitiveContains(q) }
     }
 
@@ -317,7 +317,7 @@ struct SessionCard: View {
                     .frame(width: 14)
 
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(s.name)
+                    Text(s.displayName)
                         .font(.system(size: 13, weight: .semibold))
                         .lineLimit(1)
                     HStack(spacing: 4) {
@@ -501,7 +501,7 @@ struct SessionDetail: View {
 
             HStack(spacing: 6) {
                 Tag(icon: "cpu", text: s.shortModel)
-                if let surf = s.surfaceName, surf != s.name { Tag(icon: "square.on.square", text: surf) }
+                if s.displayName != s.name { Tag(icon: "sparkles", text: s.name).help("Nome da sessão no Claude") }
                 Tag(icon: "folder", text: s.shortCwd)
                 Spacer(minLength: 0)
             }
@@ -547,7 +547,7 @@ struct SessionDetail: View {
 
             if composing {
                 HStack(spacing: 6) {
-                    TextField("Escreva para \(s.name)…", text: $draft, axis: .vertical)
+                    TextField("Escreva para \(s.displayName)…", text: $draft, axis: .vertical)
                         .textFieldStyle(.plain)
                         .font(.system(size: 12))
                         .lineLimit(1...4)
@@ -687,7 +687,7 @@ struct EndConfirm: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label("Encerrar “\(session.name)”?", systemImage: "exclamationmark.triangle.fill")
+            Label("Encerrar “\(session.displayName)”?", systemImage: "exclamationmark.triangle.fill")
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(.red)
             if session.isActive {
@@ -748,7 +748,7 @@ struct EndedCard: View {
                     .frame(width: 14)
 
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(s.name)
+                    Text(s.displayName)
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
