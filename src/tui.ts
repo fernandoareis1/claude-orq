@@ -34,11 +34,21 @@ interface State {
 
 const out = process.stdout;
 
+// Ask the tty for its size on every frame: the cached columns/rows can be stale
+// right after cmux creates or resizes a split.
+function size(): [number, number] {
+  try {
+    const [c, r] = (out as any).getWindowSize();
+    if (c > 0 && r > 0) return [c, r];
+  } catch {}
+  return [out.columns || 120, out.rows || 40];
+}
+let lastSize = "";
 function cols() {
-  return (out.columns || 120) - 1;
+  return size()[0] - 1;
 }
 function rows() {
-  return out.rows || 40;
+  return size()[1];
 }
 
 function visible(st: State): Session[] {
@@ -202,7 +212,10 @@ function render(st: State) {
   lines.length = h - 1;
   lines.push(footer(st, w));
 
-  out.write("\x1b[H" + lines.map((l) => fitAnsi(l, w) + "\x1b[K").join("\n"));
+  const sz = `${w}x${h}`;
+  const clear = sz !== lastSize ? "\x1b[2J" : "";
+  lastSize = sz;
+  out.write(clear + "\x1b[H" + lines.map((l) => fitAnsi(l, w) + "\x1b[K").join("\n"));
 }
 
 export function runTui(opts: Options & { intervalMs: number }) {
@@ -236,6 +249,7 @@ export function runTui(opts: Options & { intervalMs: number }) {
   process.on("SIGINT", () => process.exit(0));
   process.on("SIGTERM", () => process.exit(0));
   out.on("resize", () => render(st));
+  process.on("SIGWINCH", () => render(st));
 
   out.write("\x1b[?1049h\x1b[?25l\x1b[2J");
   if (process.stdin.isTTY) process.stdin.setRawMode(true);
