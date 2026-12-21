@@ -83,6 +83,9 @@ struct PopoverView: View {
                                         expanded = expanded == s.id ? nil : s.id
                                     }
                                 }
+                                // new identity when the status changes: the card was keeping
+                                // the busy look (green dot, running clock) after going idle
+                                .id("\(s.id)|\(s.status)|\(s.statusSince)")
                             }
                             if sec.kind == .idle, sec.total > sec.items.count {
                                 Button {
