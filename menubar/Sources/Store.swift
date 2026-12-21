@@ -148,6 +148,42 @@ final class Store: ObservableObject {
         }.value
     }
 
+    /// Ends the Claude Code process of a session: SIGTERM, then SIGKILL after 5s.
+    /// Checks first that the pid still belongs to `claude` (pids get reused).
+    /// The transcript stays on disk, so the session can be resumed with `claude --resume <id>`.
+    func terminate(_ s: Session, closeTab: Bool) {
+        let pid = pid_t(s.pid)
+        Task.detached {
+            let comm = Shell.run("/bin/ps", ["-p", "\(pid)", "-o", "comm="]).out
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            guard (comm as NSString).lastPathComponent.hasPrefix("claude") else {
+                await MainActor.run { self.show("Esse processo já não é o Claude; nada foi encerrado", ok: false) }
+                return
+            }
+            kill(pid, SIGTERM)
+            var alive = true
+            for _ in 0..<20 {
+                try? await Task.sleep(for: .milliseconds(250))
+                if kill(pid, 0) != 0 { alive = false; break }
+            }
+            if alive {
+                kill(pid, SIGKILL)
+                try? await Task.sleep(for: .milliseconds(300))
+                alive = kill(pid, 0) == 0
+            }
+            if !alive, closeTab, let surf = s.surfaceId {
+                var args = ["close-surface", "--surface", surf, "--force"]
+                if let ws = s.workspaceId { args += ["--workspace", ws] }
+                Shell.run(Shell.cmux, args)
+            }
+            let ended = !alive
+            await MainActor.run {
+                self.show(!ended ? "Não consegui encerrar \(s.name)" : "Sessão \(s.name) encerrada", ok: ended)
+                self.refresh()
+            }
+        }
+    }
+
     func show(_ text: String, ok: Bool) {
         withAnimation { toast = (text, ok) }
         Task {

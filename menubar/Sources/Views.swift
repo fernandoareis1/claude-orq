@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 enum Filter: Equatable { case all, waiting, busy, idle }
@@ -38,7 +39,7 @@ struct PopoverView: View {
 
     private var listHeight: CGFloat {
         let rows = sections.reduce(0) { $0 + $1.items.count }
-        let extra: CGFloat = expanded != nil ? 190 : 0
+        let extra: CGFloat = expanded != nil ? 230 : 0
         let h = CGFloat(rows) * 70 + CGFloat(sections.count) * 30 + 20 + extra
         return min(max(h, 140), 520)
     }
@@ -418,6 +419,7 @@ struct SessionDetail: View {
     @State private var composing = false
     @State private var draft = ""
     @State private var screen: String?
+    @State private var confirmingEnd = false
     @FocusState private var fieldFocused: Bool
 
     var body: some View {
@@ -534,6 +536,28 @@ struct SessionDetail: View {
                 .frame(height: 170)
                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.black.opacity(0.35)))
             }
+
+            if confirmingEnd {
+                EndConfirm(session: s) { closeTab in
+                    store.terminate(s, closeTab: closeTab)
+                    withAnimation(.snappy) { confirmingEnd = false }
+                } onCancel: {
+                    withAnimation(.snappy) { confirmingEnd = false }
+                }
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            } else {
+                HStack {
+                    Spacer()
+                    Button(role: .destructive) {
+                        withAnimation(.snappy) { confirmingEnd = true }
+                    } label: {
+                        Label("Encerrar sessão", systemImage: "xmark.circle")
+                            .font(.system(size: 11, weight: .medium))
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.red.opacity(0.85))
+                }
+            }
         }
     }
 
@@ -620,5 +644,54 @@ struct Toast: View {
         .padding(.vertical, 8)
         .background(.regularMaterial, in: Capsule())
         .shadow(color: .black.opacity(0.2), radius: 8, y: 2)
+    }
+}
+
+struct EndConfirm: View {
+    let session: Session
+    let onConfirm: (_ closeTab: Bool) -> Void
+    let onCancel: () -> Void
+    @State private var copied = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label("Encerrar “\(session.name)”?", systemImage: "exclamationmark.triangle.fill")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.red)
+            if session.isActive {
+                Text("Ela está trabalhando agora: a tarefa em andamento será interrompida.")
+                    .font(.system(size: 11))
+            }
+            HStack(spacing: 4) {
+                Text("O histórico fica salvo. Para retomar:")
+                Button(copied ? "copiado ✓" : "claude --resume") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString("claude --resume \(session.sessionId)", forType: .string)
+                    copied = true
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundStyle(.secondary)
+                .help("Copiar o comando para retomar esta sessão")
+            }
+            .font(.system(size: 11))
+            .foregroundStyle(.secondary)
+
+            HStack(spacing: 8) {
+                Button("Cancelar", action: onCancel)
+                    .keyboardShortcut(.cancelAction)
+                Spacer()
+                if session.surfaceId != nil {
+                    Button("Encerrar e fechar a aba") { onConfirm(true) }
+                }
+                Button("Encerrar") { onConfirm(false) }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.red)
+            }
+            .controlSize(.small)
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.red.opacity(0.1)))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.red.opacity(0.3), lineWidth: 1))
     }
 }
