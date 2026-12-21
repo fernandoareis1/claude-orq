@@ -1,0 +1,621 @@
+import SwiftUI
+
+enum Filter: Equatable { case all, waiting, busy, idle }
+
+struct PopoverView: View {
+    @EnvironmentObject var store: Store
+    @State private var filter: Filter = .all
+    @State private var query = ""
+    @State private var expanded: String?
+    @State private var showAllIdle = false
+
+    private let snapshot: Bool
+    init(expanded: String? = nil, snapshot: Bool = false) {
+        _expanded = State(initialValue: expanded)
+        self.snapshot = snapshot
+    }
+
+    private func matches(_ s: Session) -> Bool {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        if q.isEmpty { return true }
+        return [s.name, s.workspaceName ?? "", s.lastPrompt ?? "", s.shortCwd]
+            .contains { $0.localizedCaseInsensitiveContains(q) }
+    }
+
+    private var sections: [(title: String, kind: Kind, items: [Session], total: Int)] {
+        var out: [(String, Kind, [Session], Int)] = []
+        let w = store.waiting.filter(matches)
+        let b = store.busy.filter(matches)
+        let i = store.idle.filter(matches)
+        if (filter == .all || filter == .waiting) && !w.isEmpty { out.append(("Precisa de você", .waiting, w, w.count)) }
+        if (filter == .all || filter == .busy) && !b.isEmpty { out.append(("Trabalhando", .busy, b, b.count)) }
+        if (filter == .all || filter == .idle) && !i.isEmpty {
+            let limit = (showAllIdle || filter == .idle || !query.isEmpty) ? i.count : 5
+            out.append(("Ociosas", .idle, Array(i.prefix(limit)), i.count))
+        }
+        return out
+    }
+
+    private var listHeight: CGFloat {
+        let rows = sections.reduce(0) { $0 + $1.items.count }
+        let extra: CGFloat = expanded != nil ? 190 : 0
+        let h = CGFloat(rows) * 70 + CGFloat(sections.count) * 30 + 20 + extra
+        return min(max(h, 140), 520)
+    }
+
+    @ViewBuilder private var listContent: some View {
+                        ForEach(sections, id: \.title) { sec in
+                            SectionHeader(title: sec.title, count: sec.total, color: sec.kind.color)
+                                .padding(.top, 6)
+                            ForEach(sec.items) { s in
+                                SessionCard(session: s, expanded: expanded == s.id) {
+                                    withAnimation(.snappy(duration: 0.25)) {
+                                        expanded = expanded == s.id ? nil : s.id
+                                    }
+                                }
+                            }
+                            if sec.kind == .idle, sec.total > sec.items.count {
+                                Button {
+                                    withAnimation(.snappy) { showAllIdle = true }
+                                } label: {
+                                    Text("Mostrar todas (\(sec.total))")
+                                        .font(.caption.weight(.medium))
+                                        .frame(maxWidth: .infinity)
+                                        .padding(.vertical, 6)
+                                }
+                                .buttonStyle(.plain)
+                                .foregroundStyle(.secondary)
+                            }
+                        }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HeaderView()
+            SummaryChips(filter: $filter)
+                .padding(.horizontal, 14)
+                .padding(.top, 10)
+            SearchField(text: $query)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+            Divider().opacity(0.5)
+
+            if let err = store.error {
+                Banner(text: err, color: .red).padding(12)
+            }
+
+            if sections.isEmpty {
+                EmptyState(searching: !query.isEmpty).frame(height: 160)
+            } else {
+                if snapshot {
+                    VStack(alignment: .leading, spacing: 6) { listContent }
+                        .padding(.horizontal, 10)
+                        .padding(.bottom, 10)
+                } else {
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 6) { listContent }
+                            .padding(.horizontal, 10)
+                            .padding(.bottom, 10)
+                    }
+                    .frame(height: listHeight)
+                    .scrollIndicators(.never)
+                }
+            }
+        }
+        .frame(width: 420)
+        .overlay(alignment: .bottom) {
+            if let t = store.toast {
+                Toast(text: t.text, ok: t.ok)
+                    .padding(.bottom, 12)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .onAppear { store.popoverOpen = true }
+        .onDisappear {
+            store.popoverOpen = false
+            showAllIdle = false
+        }
+    }
+}
+
+// MARK: - Header
+
+struct HeaderView: View {
+    @EnvironmentObject var store: Store
+    @AppStorage("notify") private var notify = true
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 10) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(LinearGradient(colors: [Color(red: 0.85, green: 0.47, blue: 0.34), Color(red: 0.75, green: 0.35, blue: 0.25)],
+                                         startPoint: .topLeading, endPoint: .bottomTrailing))
+                Image(systemName: "sparkles").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+            }
+            .frame(width: 32, height: 32)
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Sessões do Claude").font(.system(size: 14, weight: .semibold))
+                TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                    Text(subtitle(now: ctx.date)).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            Spacer()
+            Button {
+                store.refresh()
+            } label: {
+                Image(systemName: "arrow.clockwise").font(.system(size: 12, weight: .medium))
+            }
+            .buttonStyle(IconButtonStyle())
+            .help("Atualizar")
+
+            Menu {
+                Toggle("Notificar quando terminar ou pedir permissão", isOn: $notify)
+                Toggle("Abrir ao iniciar o Mac", isOn: Binding(get: { store.launchAtLogin }, set: { store.launchAtLogin = $0 }))
+                Divider()
+                Button("Sair do Claude Orq") { NSApp.terminate(nil) }
+            } label: {
+                Image(systemName: "ellipsis").font(.system(size: 12, weight: .medium))
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .buttonStyle(IconButtonStyle())
+        }
+        .padding(.horizontal, 14)
+        .padding(.top, 14)
+    }
+
+    private func subtitle(now: Date) -> String {
+        let n = store.sessions.count
+        let base = "\(n) \(n == 1 ? "sessão aberta" : "sessões abertas")"
+        guard let t = store.lastUpdate else { return base }
+        let s = Int(now.timeIntervalSince(t))
+        return base + (s < 3 ? " · ao vivo" : " · atualizado há \(Fmt.ago(Double(s)))")
+    }
+}
+
+struct IconButtonStyle: ButtonStyle {
+    @State private var hover = false
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .frame(width: 26, height: 26)
+            .background(Circle().fill(Color.primary.opacity(configuration.isPressed ? 0.15 : hover ? 0.08 : 0)))
+            .contentShape(Circle())
+            .onHover { hover = $0 }
+    }
+}
+
+// MARK: - Chips & search
+
+struct SummaryChips: View {
+    @EnvironmentObject var store: Store
+    @Binding var filter: Filter
+
+    var body: some View {
+        HStack(spacing: 6) {
+            chip("Aguardando", store.waiting.count, .orange, .waiting)
+            chip("Trabalhando", store.busy.count, .green, .busy)
+            chip("Ociosas", store.idle.count, .gray, .idle)
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func chip(_ label: String, _ n: Int, _ color: Color, _ f: Filter) -> some View {
+        let selected = filter == f
+        return Button {
+            withAnimation(.snappy(duration: 0.2)) { filter = selected ? .all : f }
+        } label: {
+            HStack(spacing: 5) {
+                Circle().fill(color).frame(width: 7, height: 7)
+                Text(label).foregroundStyle(selected ? .primary : .secondary)
+                Text("\(n)").fontWeight(.semibold).monospacedDigit()
+            }
+            .font(.system(size: 11.5))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(Capsule().fill(selected ? color.opacity(0.22) : Color.primary.opacity(0.06)))
+            .overlay(Capsule().strokeBorder(selected ? color.opacity(0.5) : .clear, lineWidth: 1))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .opacity(n == 0 && !selected ? 0.55 : 1)
+    }
+}
+
+struct SearchField: View {
+    @Binding var text: String
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary).font(.system(size: 12))
+            TextField("Buscar sessão, workspace ou pedido", text: $text)
+                .textFieldStyle(.plain)
+                .font(.system(size: 12.5))
+            if !text.isEmpty {
+                Button { text = "" } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.primary.opacity(0.06)))
+    }
+}
+
+struct SectionHeader: View {
+    let title: String
+    let count: Int
+    let color: Color
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(title.uppercased())
+                .font(.system(size: 10.5, weight: .semibold))
+                .tracking(0.6)
+                .foregroundStyle(.secondary)
+            Text("\(count)")
+                .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                .foregroundStyle(color)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 1)
+                .background(Capsule().fill(color.opacity(0.15)))
+            Spacer()
+        }
+        .padding(.horizontal, 4)
+    }
+}
+
+// MARK: - Session card
+
+struct SessionCard: View {
+    @EnvironmentObject var store: Store
+    let session: Session
+    let expanded: Bool
+    let onTap: () -> Void
+    @State private var hover = false
+
+    var body: some View {
+        let s = session
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .center, spacing: 10) {
+                StatusDot(kind: s.kind)
+                    .frame(width: 14)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(s.name)
+                        .font(.system(size: 13, weight: .semibold))
+                        .lineLimit(1)
+                    HStack(spacing: 4) {
+                        Image(systemName: s.workspaceName == nil ? "terminal" : "rectangle.split.2x1")
+                            .font(.system(size: 9.5))
+                        Text(s.workspaceName ?? "fora do cmux")
+                            .lineLimit(1)
+                    }
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    if let a = s.activity, !expanded {
+                        Text(a)
+                            .font(.system(size: 11))
+                            .foregroundStyle(s.isActive ? .secondary : .tertiary)
+                            .lineLimit(1)
+                    }
+                }
+
+                Spacer(minLength: 6)
+
+                if hover && !expanded && s.workspaceId != nil {
+                    Button { store.focus(s) } label: {
+                        Image(systemName: "arrow.up.forward").font(.system(size: 11, weight: .semibold))
+                    }
+                    .buttonStyle(IconButtonStyle())
+                    .help("Ir para o workspace")
+                    .transition(.opacity)
+                }
+
+                Elapsed(session: s)
+                    .frame(minWidth: 44, alignment: .trailing)
+
+                ContextRing(percent: s.contextPercent)
+                    .help("Contexto: \(Fmt.tokens(s.contextTokens)) de \(Fmt.tokens(s.contextMax)) tokens")
+            }
+            .padding(.vertical, 10)
+            .padding(.horizontal, 10)
+            .contentShape(Rectangle())
+            .onTapGesture(perform: onTap)
+
+            if expanded {
+                SessionDetail(session: s)
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 12)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Color.primary.opacity(expanded ? 0.08 : hover ? 0.065 : 0.035))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(s.kind == .waiting ? Color.orange.opacity(0.55) : Color.primary.opacity(expanded ? 0.08 : 0), lineWidth: 1)
+        )
+        .onHover { h in withAnimation(.easeOut(duration: 0.12)) { hover = h } }
+    }
+}
+
+struct StatusDot: View {
+    let kind: Kind
+    @State private var pulse = false
+
+    var body: some View {
+        ZStack {
+            if kind == .busy || kind == .waiting {
+                Circle()
+                    .fill(kind.color.opacity(0.45))
+                    .frame(width: 9, height: 9)
+                    .scaleEffect(pulse ? 2.3 : 1)
+                    .opacity(pulse ? 0 : 1)
+            }
+            Circle()
+                .fill(kind == .idle ? Color.secondary.opacity(0.45) : kind.color)
+                .frame(width: 9, height: 9)
+        }
+        .onAppear {
+            guard kind == .busy || kind == .waiting else { return }
+            withAnimation(.easeOut(duration: 1.4).repeatForever(autoreverses: false)) { pulse = true }
+        }
+        .help(kind.label)
+    }
+}
+
+struct Elapsed: View {
+    let session: Session
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { ctx in
+            let t = ctx.date.timeIntervalSince(session.since)
+            if session.isActive {
+                Text(Fmt.clock(t))
+                    .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(session.kind.color)
+            } else {
+                Text(Fmt.ago(t))
+                    .font(.system(size: 11).monospacedDigit())
+                    .foregroundStyle(.tertiary)
+            }
+        }
+    }
+}
+
+struct ContextRing: View {
+    let percent: Double?
+    var body: some View {
+        ZStack {
+            Circle().stroke(Color.primary.opacity(0.1), lineWidth: 3)
+            if let p = percent {
+                Circle()
+                    .trim(from: 0, to: min(1, p / 100))
+                    .stroke(Fmt.contextColor(p), style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                Text("\(Int(p.rounded()))")
+                    .font(.system(size: 9, weight: .bold).monospacedDigit())
+                    .foregroundStyle(.secondary)
+            } else {
+                Text("–").font(.system(size: 9)).foregroundStyle(.tertiary)
+            }
+        }
+        .frame(width: 28, height: 28)
+    }
+}
+
+// MARK: - Detail
+
+struct SessionDetail: View {
+    @EnvironmentObject var store: Store
+    let session: Session
+    @State private var composing = false
+    @State private var draft = ""
+    @State private var screen: String?
+    @FocusState private var fieldFocused: Bool
+
+    var body: some View {
+        let s = session
+        VStack(alignment: .leading, spacing: 10) {
+            Divider().opacity(0.6)
+
+            if s.isActive, s.pendingTool, let tool = s.currentTool {
+                InfoBlock(icon: "hammer.fill", title: "Executando agora") {
+                    Text(s.currentToolDetail.map { "\(tool) · \($0)" } ?? tool)
+                        .font(.system(size: 11.5))
+                        .lineLimit(3)
+                }
+            }
+
+            if let p = s.lastPrompt {
+                InfoBlock(icon: "text.quote", title: "Último pedido") {
+                    Text(p)
+                        .font(.system(size: 11.5))
+                        .lineLimit(5)
+                        .textSelection(.enabled)
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 5) {
+                HStack {
+                    Label("Contexto", systemImage: "brain")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Text("\(Fmt.tokens(s.contextTokens)) de \(Fmt.tokens(s.contextMax)) tokens")
+                        .font(.system(size: 11).monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+                GeometryReader { g in
+                    let p = (s.contextPercent ?? 0) / 100
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color.primary.opacity(0.08))
+                        Capsule()
+                            .fill(Fmt.contextColor(s.contextPercent ?? 0).gradient)
+                            .frame(width: max(4, g.size.width * min(1, p)))
+                    }
+                }
+                .frame(height: 6)
+            }
+
+            HStack(spacing: 6) {
+                Tag(icon: "cpu", text: s.shortModel)
+                if let surf = s.surfaceName, surf != s.name { Tag(icon: "square.on.square", text: surf) }
+                Tag(icon: "folder", text: s.shortCwd)
+                Spacer(minLength: 0)
+            }
+
+            HStack(spacing: 8) {
+                Button { store.focus(s) } label: {
+                    Label("Ir para o workspace", systemImage: "arrow.up.forward.app")
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(Color(red: 0.80, green: 0.42, blue: 0.30))
+                .disabled(s.workspaceId == nil)
+
+                Button {
+                    withAnimation(.snappy) { composing.toggle() }
+                    fieldFocused = composing
+                } label: {
+                    Label("Mensagem", systemImage: "text.bubble")
+                }
+                .disabled(s.surfaceId == nil && s.workspaceId == nil)
+
+                Button {
+                    if screen == nil {
+                        Task { let t = await store.screen(s); withAnimation(.snappy) { screen = t } }
+                    } else {
+                        withAnimation(.snappy) { screen = nil }
+                    }
+                } label: {
+                    Label(screen == nil ? "Ver tela" : "Ocultar tela", systemImage: "terminal")
+                }
+                .disabled(s.surfaceId == nil)
+            }
+            .controlSize(.small)
+
+            if composing {
+                HStack(spacing: 6) {
+                    TextField("Escreva para \(s.name)…", text: $draft, axis: .vertical)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 12))
+                        .lineLimit(1...4)
+                        .focused($fieldFocused)
+                        .onSubmit(send)
+                        .padding(8)
+                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.06)))
+                    Button(action: send) {
+                        Image(systemName: "arrow.up.circle.fill").font(.system(size: 22))
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(draft.isEmpty ? Color.secondary : Color(red: 0.80, green: 0.42, blue: 0.30))
+                    .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+                Text("Entregue pelo cmux: se a sessão estiver ociosa, ela acorda para ler.")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.tertiary)
+            }
+
+            if let scr = screen {
+                ScrollView {
+                    Text(scr.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "(tela vazia)" : scr)
+                        .font(.system(size: 9.5, design: .monospaced))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .textSelection(.enabled)
+                        .padding(8)
+                }
+                .defaultScrollAnchor(.bottom)
+                .frame(height: 170)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.black.opacity(0.35)))
+            }
+        }
+    }
+
+    private func send() {
+        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        store.send(session, text)
+        draft = ""
+        withAnimation(.snappy) { composing = false }
+    }
+}
+
+struct InfoBlock<Content: View>: View {
+    let icon: String
+    let title: String
+    @ViewBuilder let content: Content
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Label(title, systemImage: icon)
+                .font(.system(size: 10.5, weight: .semibold))
+                .foregroundStyle(.secondary)
+            content
+        }
+    }
+}
+
+struct Tag: View {
+    let icon: String
+    let text: String
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: icon).font(.system(size: 9))
+            Text(text).lineLimit(1).truncationMode(.middle)
+        }
+        .font(.system(size: 10.5))
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 7)
+        .padding(.vertical, 3)
+        .background(Capsule().fill(Color.primary.opacity(0.06)))
+    }
+}
+
+// MARK: - Misc
+
+struct EmptyState: View {
+    let searching: Bool
+    var body: some View {
+        VStack(spacing: 8) {
+            Image(systemName: searching ? "magnifyingglass" : "moon.zzz")
+                .font(.system(size: 26, weight: .light))
+                .foregroundStyle(.tertiary)
+            Text(searching ? "Nada encontrado" : "Nenhuma sessão por aqui")
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+    }
+}
+
+struct Banner: View {
+    let text: String
+    let color: Color
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(color)
+            Text(text).font(.system(size: 11.5)).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(color.opacity(0.12)))
+    }
+}
+
+struct Toast: View {
+    let text: String
+    let ok: Bool
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: ok ? "checkmark.circle.fill" : "xmark.octagon.fill")
+                .foregroundStyle(ok ? .green : .red)
+            Text(text).font(.system(size: 11.5, weight: .medium)).lineLimit(2)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(.regularMaterial, in: Capsule())
+        .shadow(color: .black.opacity(0.2), radius: 8, y: 2)
+    }
+}

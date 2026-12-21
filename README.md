@@ -40,3 +40,17 @@ bun run install-bin   # copia para ~/.local/bin
 Ações usam o cmux: `select-workspace`/`focus-panel` (Enter), `agent message` (m), `read-screen` (r).
 
 Referências consultadas (não copiadas): claudectl (MIT), ccmon (MIT), disler/claude-code-hooks-multi-agent-observability.
+
+## App da barra de menus (macOS)
+
+App nativo em SwiftUI em `menubar/`. Mostra ⚡ com o número de sessões trabalhando, ou ✋ quando alguma espera você.
+Ao clicar: cards por sessão (status pulsando, cronômetro, anel de contexto), filtros, busca e, no card aberto,
+"Ir para o workspace", "Mensagem" e "Ver tela". Notifica quando uma sessão termina ou pede permissão.
+
+```sh
+./menubar/build-app.sh     # compila e instala em ~/Applications/Claude Orq.app
+open ~/Applications/Claude\ Orq.app
+```
+
+Usa o `claude-orq --json` (precisa estar em `~/.local/bin`) para os dados e o `cmux` para as ações.
+`ClaudeOrqBar --snapshot out.png` gera um print da janela com os dados atuais.
